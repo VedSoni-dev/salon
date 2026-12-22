@@ -4,7 +4,7 @@
 //   npm run dev -- -p 4488        (in another terminal)
 //   npm run e2e                   (BASE=http://localhost:4488 by default; BROWSER=webkit for Safari's engine)
 //
-// Needs a browser that playwright-core can find (npx playwright install chromium).
+// Uses the installed Google Chrome; PW_CHANNEL=chromium uses Playwright's own (npx playwright install chromium).
 import { chromium, webkit } from "playwright-core";
 
 const BASE = process.env.BASE || "http://localhost:4488";
@@ -14,7 +14,7 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `  (${detail})` : ""}`);
 };
 
-const browser = await (process.env.BROWSER === "webkit" ? webkit : chromium).launch();
+const browser = await (process.env.BROWSER === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PW_CHANNEL ?? "chrome" }));
 
 /** Runs in the page before the app: /api/publik/chat answers from window.__stub, streamed in small pieces. */
 function stubModel() {
@@ -52,8 +52,8 @@ function stubModel() {
 }
 
 /** A fresh browser profile with the gate answered "ready" on the publik plan. */
-async function session() {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+async function session(device = { viewport: { width: 1280, height: 900 } }) {
+  const context = await browser.newContext(device);
   const errors = [];
   await context.route("**/api/publik/status", (r) =>
     r.fulfill({ json: { state: "ready", choice: "publik", usesAi: true, handle: "tester", telemetrySeconds: 3600 } }),
@@ -312,6 +312,25 @@ await section(async () => {
   check("from Salon itself the same routes pass the check (choice 200; chat 428 for a placeholder install, not 403)", same[0] === 200 && same[1] === 428, same.join(" "));
   await context.close();
 }, "9. other sites");
+
+// ——— 10. a phone: field sizes and button names ———
+await section(async () => {
+  const s = await session({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await s.open();
+  const small = () => page.evaluate(() => [...document.querySelectorAll("input, textarea, select")].filter((e) => e.type !== "color" && parseFloat(getComputedStyle(e).fontSize) < 16).length);
+  const counts = [await small()];
+  await page.getByRole("button", { name: /Socrates × Gran/ }).tap();
+  await box(page).waitFor();
+  counts.push(await small());
+  const talk = page.getByRole("button", { name: "Let them talk" });
+  check("phone: the icon-only Let them talk button has a name", (await talk.count()) === 1);
+  await page.getByRole("button", { name: "Open chats" }).tap();
+  await page.getByRole("button", { name: "Make a character" }).tap();
+  counts.push(await small());
+  check("phone: no field small enough to make iPhone Safari zoom in (home, chat, creator)", counts.every((n) => n === 0), counts.join(" "));
+  check("no console errors (phone)", s.errors.length === 0, s.errors.join(" | "));
+  await s.context.close();
+}, "10. a phone");
 
 await browser.close();
 const failed = results.filter((r) => !r.ok);
