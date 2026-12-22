@@ -341,6 +341,7 @@ export function ChatView({ chat, roster, settings, onChange, onDelete, onOpenSet
                 className={`btn h-[2.75rem] rounded-2xl ${auto ? "border-accent text-accent" : ""}`}
                 onClick={auto ? stop : letThemTalk}
                 disabled={busy && !auto}
+                aria-label={auto ? "Stop" : "Let them talk"}
                 title="The characters keep talking among themselves"
               >
                 {auto ? (
